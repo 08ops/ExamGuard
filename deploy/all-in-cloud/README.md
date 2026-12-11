@@ -37,10 +37,18 @@ demo. The trade-offs:
 
    It prints the server's web address, for example `examguard-1a2b3c.southafricanorth.cloudapp.azure.com`.
 
-Size and cost: the default `Standard_B2ms` (2 vCPU, 8 GB) runs the demo and 1–2 cameras. Use
-`SIZE=Standard_D4s_v5` for 3–6 cameras. Check prices for your region in the Azure pricing calculator;
-**stop the VM when you are not using it** (`az vm deallocate -g examguard-rg -n examguard-vm`), since
-a stopped (deallocated) VM costs only its disk.
+Size and cost. Analysing one frame (pose + objects, nano models) takes about 0.4 s at `imgsz: 640`
+and 0.7 s at `imgsz: 960` on 2 CPU cores (measured on an Intel i7-8750H; cloud vCPUs are similar or
+slower). Each camera needs that work 1–2 times per second while its exam runs, so:
+
+| Cameras analysed at the same time | Azure size | Notes |
+|---|---|---|
+| Demo, 1 camera | `Standard_B2ms` (2 vCPU, 8 GB), the default | Burstable: fine for short tests; a long exam at full load uses up its CPU credits and slows down |
+| 2–3 cameras | `Standard_D4s_v5` (4 vCPU, 16 GB) | Set `imgsz: 640` in `analyser.yaml` |
+| 4+ cameras | A GPU VM, e.g. `Standard_NC4as_T4_v3` | Needs a GPU quota request in Azure; use `Dockerfile.gpu`, `device: cuda:0` and the "s" models |
+
+Check prices for your region in the Azure pricing calculator. **Stop the VM when you are not using
+it** (`az vm deallocate -g examguard-rg -n examguard-vm`): a stopped (deallocated) VM costs only its disk.
 
 ## 2. Put ExamGuard on it
 

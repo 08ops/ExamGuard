@@ -4,7 +4,7 @@
 # Publish (send) video:
 #   SRT, encrypted (recommended):
 #     srt://SERVER:8890?streamid=publish:ROOM-CAMERA:publisher:PUBLISH_PASS&passphrase=SRT_PASSPHRASE&pkt_size=1316
-#   RTSP (not encrypted; testing only):
+#   RTSP (not encrypted; testing only; TCP only, e.g. ffmpeg -rtsp_transport tcp):
 #     rtsp://publisher:PUBLISH_PASS@SERVER:8554/ROOM-CAMERA
 # The analyser reads rtsp://${STREAM_READ_USER}:${STREAM_READ_PASS}@streams:8554/ROOM-CAMERA
 

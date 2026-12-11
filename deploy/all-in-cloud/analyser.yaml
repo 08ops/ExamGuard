@@ -7,7 +7,8 @@ api_key: ${EDGE_API_KEY}
 data_dir: /data
 
 models:
-  # "n" (nano) models keep a 2-4 vCPU server fast enough for 1-3 cameras.
+  # "n" (nano) models: about 0.7 s per frame at imgsz 960 (0.4 s at 640) on 2 vCPUs, so 1 camera on
+  # 2 vCPUs, 2-3 cameras on 4 vCPUs with imgsz 640.
   # With 8+ vCPUs or a GPU, switch to /models/yolo11s-pose.pt and /models/yolo11s.pt for better accuracy.
   pose: /models/yolo11n-pose.pt
   objects: /models/yolo11n.pt

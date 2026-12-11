@@ -108,7 +108,8 @@ ExamGuard is set up.
 
   Send a camera's video to the server (replace ROOM-CAMERA, e.g. lt1-front):
     SRT, encrypted:  srt://$DOMAIN:8890?streamid=publish:ROOM-CAMERA:publisher:$STREAM_PUBLISH_PASS&passphrase=$SRT_PASSPHRASE&pkt_size=1316
-    RTSP (testing):  rtsp://publisher:$STREAM_PUBLISH_PASS@$DOMAIN:8554/ROOM-CAMERA
+    RTSP (testing, TCP only - ffmpeg: -rtsp_transport tcp):
+                     rtsp://publisher:$STREAM_PUBLISH_PASS@$DOMAIN:8554/ROOM-CAMERA
 
   In the dashboard, give that camera the address:
     rtsp://\${STREAM_READ_USER}:\${STREAM_READ_PASS}@streams:8554/ROOM-CAMERA

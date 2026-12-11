@@ -14,8 +14,8 @@
 # Optional settings:
 #   LOCATION   Azure region. Default southafricanorth. Others: westeurope, uksouth, northeurope.
 #              (Student subscriptions only allow some regions; the error message lists them.)
-#   SIZE       VM size. Default Standard_B2ms (2 vCPU, 8 GB RAM): enough for a demo and 1-2 cameras.
-#              Standard_D4s_v5 (4 vCPU, 16 GB) for 3-6 cameras.
+#   SIZE       VM size. Default Standard_B2ms (2 vCPU, 8 GB RAM): a demo and 1 camera.
+#              Standard_D4s_v5 (4 vCPU, 16 GB) for 2-3 cameras; a GPU VM for more (see README.md).
 #   NAME       Name prefix for everything created. Default examguard.
 #
 # Costs money while the VM runs. Stop it when not needed:   az vm deallocate -g examguard-rg -n examguard-vm
