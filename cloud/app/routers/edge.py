@@ -56,7 +56,8 @@ def schedule(horizon_hours: int = 24, site: Site = Depends(current_site), db: Se
 class CameraStatus(BaseModel):
     camera_id: int
     session_id: int | None = None
-    state: str = "idle"  # idle|active|reconnecting|error|completed
+    # Shown in the dashboard, so only known words are accepted.
+    state: str = Field("idle", pattern="^(idle|starting|active|reconnecting|error|completed)$")
     fps: float = 0
     frames_processed: int = 0
     seconds_analysed: float = 0
@@ -107,8 +108,10 @@ def heartbeat(body: HeartbeatIn, site: Site = Depends(current_site), db: Session
         except HTTPException:
             continue
         sc = _coverage(db, c.session_id, c.camera_id)
-        if sc.state != "completed":
-            sc.state = "error" if c.state == "error" else ("active" if c.state in ("active", "reconnecting") else sc.state)
+        if c.state in ("active", "reconnecting"):
+            sc.state = "active"  # also re-opens a camera that was restarted after it completed
+        elif c.state == "error" and sc.state != "completed":
+            sc.state = "error"
         sc.started_at = sc.started_at or now
         sc.frames_processed = max(sc.frames_processed, c.frames_processed)
         sc.seconds_analysed = max(sc.seconds_analysed, c.seconds_analysed)

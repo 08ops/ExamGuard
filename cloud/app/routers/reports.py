@@ -24,6 +24,12 @@ router = APIRouter(prefix="/api", tags=["reports"])
 _MEDIA_RE = re.compile(r"^[A-Za-z0-9-]{8,40}\.(mp4|jpg)$")
 
 
+def _cell(v) -> str:
+    """Stop spreadsheet apps from running text such as a review note as a formula."""
+    s = "" if v is None else str(v)
+    return "'" + s if s[:1] in ("=", "+", "-", "@", "\t", "\r") else s
+
+
 @router.get("/catalog")
 def catalog(_: User = Depends(current_user)):
     return {"event_types": EVENT_TYPES}
@@ -80,10 +86,11 @@ def report_csv(session_id: int, user: User = Depends(current_user), db: Session 
     w.writerow(["course_code", "room", "camera", "seat", "other_seats", "behaviour", "severity", "score",
                 "started_at_utc", "ended_at_utc", "review_status", "reviewed_by", "review_note", "event_id"])
     for e in events:
-        w.writerow([s.course_code, s.room.name if s.room else "", e.camera.name if e.camera else "",
-                    e.seat_label, " ".join(e.other_seats or []), EVENT_TYPES.get(e.type, {}).get("label", e.type),
-                    e.severity, f"{e.score:.2f}", iso(e.started_at), iso(e.ended_at), e.review_status,
-                    e.reviewed_by, e.review_note, e.id])
+        w.writerow([_cell(x) for x in (
+            s.course_code, s.room.name if s.room else "", e.camera.name if e.camera else "",
+            e.seat_label, " ".join(e.other_seats or []), EVENT_TYPES.get(e.type, {}).get("label", e.type),
+            e.severity, f"{e.score:.2f}", iso(e.started_at), iso(e.ended_at), e.review_status,
+            e.reviewed_by, e.review_note, e.id)])
     audit(db, user.username, "export_report", f"session:{s.id}")
     db.commit()
     name = f"{s.course_code}_{s.starts_at:%Y%m%d}_flags.csv".replace(" ", "_")

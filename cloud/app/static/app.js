@@ -121,7 +121,15 @@ const isAdmin = () => state.me && state.me.role === "admin";
 // ------------------------------------------------------------------ exams
 async function viewExams() {
   const v = $("#view");
-  const [sessions, rooms] = await Promise.all([api("/api/sessions"), api("/api/rooms")]);
+  // One window per tab, so a long timetable never pushes today's exams out of the list.
+  const nowIso = new Date().toISOString();
+  const recent = new Date(Date.now() - 6 * 3600 * 1000).toISOString();  // covers post-exam buffers
+  const query = {
+    upcoming: `from=${encodeURIComponent(recent)}&order=asc`,
+    review: "pending_only=true",
+    past: `to=${encodeURIComponent(nowIso)}`,
+  }[state.examTab];
+  const [sessions, rooms] = await Promise.all([api(`/api/sessions?${query}`), api("/api/rooms")]);
   state.rooms = rooms;
   const now = Date.now();
   const tabs = {
@@ -365,6 +373,7 @@ function openFlag(id) {
   document.onkeydown = (ev) => {
     if ($("#modal").classList.contains("hidden")) { document.onkeydown = null; return; }
     if (ev.target.tagName === "TEXTAREA" || ev.target.tagName === "INPUT") return;
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;  // Ctrl+C (copy) must not confirm a flag
     if (ev.key === "ArrowRight") go(idx + 1);
     else if (ev.key === "ArrowLeft") go(idx - 1);
     else if (ev.key === "c" || ev.key === "C") save("confirmed");
@@ -488,7 +497,7 @@ async function viewSites() {
         return `<tr><td><b>${esc(s.name)}</b><div class="muted small">key eg_${esc(s.key_prefix)}_…</div></td>
         <td><span class="chip ${s.online ? "online" : "offline"}"><span class="dot"></span>${s.online ? "online" : "offline"}</span></td>
         <td>${esc(ago(s.last_seen_at))}</td><td>${esc(s.agent_version || "–")}</td><td>${s.status && s.status.queue_depth != null ? s.status.queue_depth : "–"}</td>
-        <td class="small">${cams.length ? cams.map((c) => `cam ${c.camera_id}: <span class="chip ${c.state}">${esc(c.state)}</span> ${c.fps ? `${c.fps} fps` : ""} ${c.error ? `<span class="error">${esc(c.error)}</span>` : ""}`).join("<br>") : `<span class="muted">idle</span>`}</td>
+        <td class="small">${cams.length ? cams.map((c) => `cam ${esc(c.camera_id)}: <span class="chip ${esc(c.state)}">${esc(c.state)}</span> ${c.fps ? `${esc(c.fps)} fps` : ""} ${c.error ? `<span class="error">${esc(c.error)}</span>` : ""}`).join("<br>") : `<span class="muted">idle</span>`}</td>
         <td style="text-align:right;white-space:nowrap"><button class="btn small" data-rot="${s.id}">New key</button> <button class="btn small danger" data-dels="${s.id}">Delete</button></td></tr>`;
       }).join("")}</table>` : `<div class="empty">No edge boxes yet.</div>`}</div>`;
   $("#add-site").onclick = () => {

@@ -155,6 +155,91 @@ def test_report_ready_job(client):
     assert s2["status"] == "ready"
 
 
+def test_heartbeat_rejects_unknown_camera_state(client, setup):
+    # The state is shown in the dashboard: markup must never get through.
+    r = TestClient(app).post("/api/edge/heartbeat", headers={"X-API-Key": setup["key"]}, json={
+        "cameras": [{"camera_id": setup["cam"]["id"], "state": 'x"><img src=x onerror=alert(1)>'}]})
+    assert r.status_code == 422
+
+
+def test_deleting_exam_deletes_its_clips(client, setup):
+    from app.config import settings
+    room = client.post("/api/rooms", json={"name": "LT5", "site_id": setup["site"]["id"]}).json()
+    cam = client.post("/api/cameras", json={"room_id": room["id"], "name": "LT5 cam", "source": "usb:0"}).json()
+    now = datetime.now(timezone.utc)
+    s = client.post("/api/sessions", json={"course_code": "DEL1", "room_id": room["id"],
+                                           "starts_at": z(now - timedelta(minutes=5)),
+                                           "ends_at": z(now + timedelta(minutes=30))}).json()
+    h = {"X-API-Key": setup["key"]}
+    eid = str(uuid.uuid4())
+    edge = TestClient(app)
+    assert edge.post("/api/edge/events", headers=h, json={
+        "id": eid, "session_id": s["id"], "camera_id": cam["id"], "type": "phone_use",
+        "started_at": z(now), "ended_at": z(now)}).status_code == 200
+    files = {"clip": ("c.mp4", io.BytesIO(b"fakeclip"), "video/mp4")}
+    assert edge.post(f"/api/edge/events/{eid}/media", headers=h, files=files).status_code == 200
+    folder = settings.media_dir / str(s["id"])
+    assert (folder / f"{eid}.mp4").exists()
+    # In progress: refused. Once the room is deleted, the clip goes with it.
+    assert client.delete(f"/api/rooms/{room['id']}").status_code == 409
+    client.put(f"/api/sessions/{s['id']}", json={
+        "course_code": "DEL1", "room_id": room["id"], "pre_buffer_min": 0, "post_buffer_min": 0,
+        "starts_at": z(now - timedelta(hours=3)), "ends_at": z(now - timedelta(hours=2))})
+    assert client.delete(f"/api/rooms/{room['id']}").status_code == 200
+    assert not folder.exists()
+    assert all(x["id"] != s["id"] for x in client.get("/api/sessions").json())
+
+
+def test_buffers_count_in_room_clash(client):
+    room = client.post("/api/rooms", json={"name": "LT6"}).json()
+    base = {"room_id": room["id"], "pre_buffer_min": 10, "post_buffer_min": 10}
+    assert client.post("/api/sessions", json={**base, "course_code": "A1", "starts_at": "2027-02-01T09:00:00Z",
+                                              "ends_at": "2027-02-01T11:00:00Z"}).status_code == 200
+    # Starts after A1 ends, but inside A1's 10-minute post-buffer.
+    r = client.post("/api/sessions", json={**base, "course_code": "A2", "starts_at": "2027-02-01T11:05:00Z",
+                                           "ends_at": "2027-02-01T12:00:00Z"})
+    assert r.status_code == 409
+    assert client.post("/api/sessions", json={**base, "course_code": "A3", "starts_at": "2027-02-01T11:30:00Z",
+                                              "ends_at": "2027-02-01T12:30:00Z"}).status_code == 200
+
+
+def test_csv_import_short_row_and_bad_encoding(client, setup):
+    csv_body = ("course_code,title,room,date,start_time,end_time\n"
+                "MTH112,Linear Algebra,LT1\n"
+                "MTH113,Calculus,LT1,2027-03-01,09:00,11:00\n")
+    r = client.post("/api/sessions/import", files={"file": ("t.csv", csv_body, "text/csv")})
+    assert r.status_code == 200
+    assert r.json()["created"] == 1 and r.json()["errors"][0]["line"] == 2
+    r = client.post("/api/sessions/import", files={"file": ("t.csv", b"course_code\n\xff\xfe\x00", "text/csv")})
+    assert r.status_code == 400
+
+
+def test_csv_export_neutralises_formulas(client, setup):
+    rep = client.get(f"/api/sessions/{setup['session']['id']}/report").json()
+    eid = rep["events"][0]["id"]
+    client.patch(f"/api/events/{eid}", json={"review_status": "confirmed", "review_note": "=HYPERLINK(\"x\")"})
+    text = client.get(f"/api/sessions/{setup['session']['id']}/report.csv").text
+    assert "'=HYPERLINK" in text
+
+
+def test_last_admin_cannot_lock_everyone_out(client):
+    me = client.get("/api/auth/me").json()
+    r = client.put(f"/api/users/{me['id']}", json={"username": "admin", "role": "reviewer", "is_active": True})
+    assert r.status_code == 409
+
+
+def test_rename_room_to_existing_name_is_409(client, setup):
+    room = client.post("/api/rooms", json={"name": "LT7"}).json()
+    assert client.put(f"/api/rooms/{room['id']}", json={"name": "LT1"}).status_code == 409
+
+
+def test_sessions_tabs(client, setup):
+    pending = client.get("/api/sessions?pending_only=true").json()
+    assert all(s["events_pending"] > 0 for s in pending)
+    asc = client.get("/api/sessions?order=asc").json()
+    assert [s["starts_at"] for s in asc] == sorted(s["starts_at"] for s in asc)
+
+
 def test_reviewer_cannot_admin(client):
     client.post("/api/users", json={"username": "rev1", "password": "reviewerpass1", "role": "reviewer"})
     c2 = TestClient(app)
