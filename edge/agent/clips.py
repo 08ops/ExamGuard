@@ -127,17 +127,34 @@ def write_clip(cap: ClipCapture, path: Path, fps: float, crf: int, source_width:
         return False
     h, w = first[1].shape[:2]
     if FFMPEG:
-        cmd = [FFMPEG, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{w}x{h}",
+        # H.264 in yuv420p needs even width and height; drop an odd last row/column.
+        h2, w2 = h - h % 2, w - w % 2
+        cmd = [FFMPEG, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{w2}x{h2}",
                "-r", str(fps), "-i", "-", "-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf),
                "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(path)]
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
         try:
-            proc.stdin.write(first[1].tobytes())
+            proc.stdin.write(first[1][:h2, :w2].tobytes())
             for _, img in frames:
-                proc.stdin.write(img.tobytes())
-        finally:
+                if img.shape[:2] != (h, w):
+                    img = cv2.resize(img, (w, h), interpolation=cv2.INTER_AREA)
+                proc.stdin.write(img[:h2, :w2].tobytes())
             proc.stdin.close()
             proc.wait(timeout=120)
+        except (OSError, ValueError, subprocess.TimeoutExpired) as e:
+            # ffmpeg exited early (broken pipe), the disk is full, or encoding hung: never leave it running.
+            log.warning("ffmpeg could not write %s: %r", path.name, e)
+            proc.kill()
+            try:
+                proc.stdin.close()
+            except OSError:
+                pass
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                pass
+            path.unlink(missing_ok=True)
+            return False
         return proc.returncode == 0 and path.exists()
     log.warning("ffmpeg not found: writing mp4v clip (may not play in browsers)")
     vw = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))

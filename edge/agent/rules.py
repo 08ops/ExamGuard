@@ -45,6 +45,7 @@ class Seat:
     turn_since: float | None = None
     turn_dir: int = 0
     turn_devs: list = field(default_factory=list)
+    head_seen_t: float = -1e18     # last frame in which this seat's head direction was measured
     glances: deque = field(default_factory=deque)
     last_glance_flag: float = -1e9
     last_box: np.ndarray | None = None
@@ -73,6 +74,7 @@ class Track:
 class PairState:
     lean_since: float | None = None
     reach_since: dict = field(default_factory=dict)   # direction -> since
+    seen_t: float = -1e18                             # last frame in which both neighbours were measured
 
 
 class BehaviourEngine:
@@ -126,6 +128,13 @@ class BehaviourEngine:
 
     def in_exam(self, t: float) -> bool:
         return self.exam_start <= t <= self.exam_end
+
+    def _stale_after(self) -> float:
+        """A timed behaviour (head turned, leaning, reaching) only continues across gaps shorter than
+        this. Otherwise one old frame plus one new frame would look like a long behaviour."""
+        times = list(self.proc_times)
+        step = float(np.median(np.diff(times))) if len(times) >= 3 else 0.5
+        return max(2.0, 3.0 * step)
 
     def seat_label(self, seat_id: int | None) -> str:
         if seat_id is None or seat_id not in self.seats:
@@ -338,6 +347,7 @@ class BehaviourEngine:
     def _rule_head_turn(self, t: float) -> None:
         c = self.cfg
         thr = c["head_turn_threshold"]
+        stale = self._stale_after()
         for seat in self.seats.values():
             tr = self.tracks.get(seat.track_id) if seat.track_id is not None else None
             if not tr or tr.last_t != t or tr.away_since is not None:
@@ -345,6 +355,9 @@ class BehaviourEngine:
             h = tr.person.head_offset()
             if h is None:
                 continue
+            if seat.turn_since is not None and t - seat.head_seen_t > stale:
+                seat.turn_since = None   # not observed for a while: an old turn does not continue
+            seat.head_seen_t = t
             base = seat.head_base()
             seat.head_offsets.append(h)
             if base is None:
@@ -394,6 +407,7 @@ class BehaviourEngine:
 
     def _rule_pairs(self, t: float) -> None:
         c = self.cfg
+        stale = self._stale_after()
         for left, right in self._same_row_pairs():
             pl, pr = self.seat_person(left.id), self.seat_person(right.id)
             tl, trr = self.tracks.get(left.track_id), self.tracks.get(right.track_id)
@@ -402,6 +416,10 @@ class BehaviourEngine:
             if tl.away_since is not None or trr.away_since is not None:
                 continue
             st = self.pairs[(left.id, right.id)]
+            if t - st.seen_t > stale:
+                st.lean_since = None     # not observed for a while: old timers do not continue
+                st.reach_since.clear()
+            st.seen_t = t
 
             # Leaning together: heads much closer than their normal distance.
             bl, br = left.head_point_base(), right.head_point_base()

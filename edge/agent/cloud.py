@@ -35,7 +35,17 @@ class CloudClient:
         if r.status_code >= 400:
             retry = r.status_code >= 500 or r.status_code in (401, 408, 429)
             raise CloudError(f"{method} {path}: HTTP {r.status_code} {r.text[:200]}", retry=retry)
-        return r.json() if r.content else {}
+        if not r.content:
+            return {}
+        try:
+            data = r.json()
+        except ValueError as e:
+            # A proxy, captive portal or wrong CLOUD_URL answering with a web page instead of the API.
+            raise CloudError(f"{method} {path}: reply is not JSON ({r.headers.get('content-type', '?')}); "
+                             "check CLOUD_URL and any proxy", retry=True) from e
+        if not isinstance(data, dict):
+            raise CloudError(f"{method} {path}: unexpected reply", retry=True)
+        return data
 
     def schedule(self) -> dict:
         return self._call("GET", "/api/edge/schedule")
@@ -124,6 +134,10 @@ class Outbox:
 
 
 class Uploader(threading.Thread):
+    # A row that keeps failing for reasons other than the network (unreadable file, bad data)
+    # is moved to failed/ after this many attempts so it cannot block the queue forever.
+    MAX_LOCAL_ERRORS = 8
+
     def __init__(self, client: CloudClient, outbox: Outbox) -> None:
         super().__init__(daemon=True, name="uploader")
         self.client, self.outbox = client, outbox
@@ -131,9 +145,17 @@ class Uploader(threading.Thread):
         self.step_lock = threading.Lock()
 
     def run(self) -> None:
+        backoff = 2.0
         while not self.stop_event.is_set():
-            if not self.step():
-                self.stop_event.wait(2.0)
+            try:
+                sent = self.step()
+                backoff = 2.0
+            except Exception:  # noqa: BLE001 - the uploader must never die silently
+                log.exception("Uploader error; retrying in %.0fs", backoff)
+                sent = False
+                backoff = min(backoff * 2, 300.0)
+            if not sent:
+                self.stop_event.wait(backoff)
 
     def step(self) -> bool:
         """Upload the oldest item. Returns True if something was sent."""
@@ -147,8 +169,9 @@ class Uploader(threading.Thread):
         row_id, kind, payload_s, files_s, attempts, next_try = row
         if next_try > time.time():
             return False
-        payload, files = json.loads(payload_s), json.loads(files_s)
+        payload, files = payload_s, {}
         try:
+            payload, files = json.loads(payload_s), json.loads(files_s)
             if kind == "event":
                 self.client.post_event(payload)
                 clip, snap = files.get("clip"), files.get("snapshot")
@@ -165,6 +188,14 @@ class Uploader(threading.Thread):
             else:
                 log.error("Upload rejected, kept in failed/: %s", e)
                 self.outbox.give_up(row_id, kind, payload, files, str(e))
+            return False
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            if attempts + 1 >= self.MAX_LOCAL_ERRORS:
+                log.error("Upload of item %s keeps failing locally, kept in failed/: %s", row_id, e)
+                self.outbox.give_up(row_id, kind, payload, files, repr(e))
+            else:
+                delay = self.outbox.retry_later(row_id, attempts)
+                log.warning("Upload of item %s failed locally (%r); retrying in %.0fs", row_id, e, delay)
             return False
 
     def drain(self, timeout: float) -> bool:

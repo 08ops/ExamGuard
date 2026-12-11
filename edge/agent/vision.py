@@ -86,11 +86,15 @@ class Detector:
         if nx * ny <= 1:
             crops, offsets = [frame], [(0, 0)]
         else:
-            tw, th = int(w / nx * 1.2), int(h / ny * 1.2)   # 20 % overlap so objects on tile edges are kept
-            for iy in range(ny):
-                for ix in range(nx):
-                    x0 = min(max(0, int(ix * w / nx - 0.1 * w / nx)), w - tw)
-                    y0 = min(max(0, int(iy * h / ny - 0.1 * h / ny)), h - th)
+            # 20 % overlap so objects on tile edges are kept. An axis with a single tile uses the whole
+            # length (a tile longer than the frame would give a negative offset, which numpy reads
+            # as "from the end").
+            tw = w if nx <= 1 else min(w, int(w / nx * 1.2))
+            th = h if ny <= 1 else min(h, int(h / ny * 1.2))
+            for iy in range(max(1, ny)):
+                for ix in range(max(1, nx)):
+                    x0 = max(0, min(int(ix * w / nx - 0.1 * w / nx), w - tw))
+                    y0 = max(0, min(int(iy * h / ny - 0.1 * h / ny), h - th))
                     crops.append(frame[y0:y0 + th, x0:x0 + tw])
                     offsets.append((x0, y0))
         imgsz = c.get("imgsz", 1280) if len(crops) == 1 else max(640, c.get("imgsz", 1280) // max(nx, ny))

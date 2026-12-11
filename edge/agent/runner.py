@@ -38,6 +38,8 @@ class Agent:
         self.sink = OutboxSink(self.outbox)
         self.workers: dict[tuple[int, int], CameraWorker] = {}
         self.retry_after: dict[tuple[int, int], float] = {}
+        # Last status of workers that crashed, so the dashboard shows the error until a retry starts.
+        self.failed: dict[tuple[int, int], dict] = {}
         self.done: set[tuple[int, int, float]] = set()
         self.cache = self.data / "schedule.json"
         self.schedule: dict = json.loads(self.cache.read_text()) if self.cache.exists() else {"cameras": [], "sessions": []}
@@ -50,23 +52,37 @@ class Agent:
         self.uploader.start()
         log.info("ExamGuard edge %s started; cloud=%s", __version__, self.cfg["cloud_url"])
         last_poll = last_hb = 0.0
-        while not self.stopping.is_set():
-            now = time.time()
-            if now - last_poll >= self.cfg["poll_interval_s"]:
-                self.refresh_schedule()
-                last_poll = now
-            self.reconcile(now)
-            if now - last_hb >= self.cfg["heartbeat_interval_s"]:
-                self.heartbeat()
-                last_hb = now
-            self.stopping.wait(1.0)
-        self.shutdown()
+        try:
+            while not self.stopping.is_set():
+                now = time.time()
+                try:
+                    if now - last_poll >= self.cfg["poll_interval_s"]:
+                        last_poll = now
+                        self.refresh_schedule()
+                    self.reconcile(now)
+                    if now - last_hb >= self.cfg["heartbeat_interval_s"]:
+                        last_hb = now
+                        self.heartbeat()
+                except Exception:  # noqa: BLE001 - one bad step must not end running exams
+                    log.exception("Agent loop error; continuing")
+                    self.stopping.wait(5.0)
+                self.stopping.wait(1.0)
+        finally:
+            self.shutdown()
 
     def refresh_schedule(self) -> None:
         try:
             sched = self.client.schedule()
         except CloudError as e:
             log.warning("Cloud unreachable, using cached timetable (%s)", e)
+            return
+        try:
+            sessions = [session_times(s) for s in sched["sessions"]]
+            assert isinstance(sched["cameras"], list) and all("id" in c and "room_id" in c for c in sched["cameras"])
+            assert all("id" in s and "room_id" in s for s in sessions)
+            epoch(sched["server_time"])
+        except (KeyError, TypeError, ValueError, AssertionError) as e:
+            log.warning("Cloud sent a timetable this agent cannot read (%r); keeping the cached one", e)
             return
         self.schedule = sched
         tmp = self.cache.with_suffix(".tmp")
@@ -95,18 +111,26 @@ class Agent:
                 if not w.finished_ok:
                     log.warning("Worker %s stopped with an error; restarting in 30s", w.name)
                     self.retry_after[key] = now + 30
-                else:
+                    self.failed[key] = w.status_dict()
+                elif not w.stop_event.is_set():
+                    # Finished because the exam window ended. A worker stopped by the agent (camera
+                    # disabled, exam removed) is not "done": it restarts if it is wanted again.
                     self.done.add((*key, w.session["active_until"]))
             elif key not in wanted:
-                log.info("Exam %s no longer in the timetable; stopping camera %s", key[0], key[1])
+                log.info("Exam %s / camera %s is no longer wanted (timetable changed or camera disabled); stopping",
+                         key[0], key[1])
                 w.stop()
             else:
                 w.update_session(wanted[key][1])
+        for key in list(self.failed):
+            if key not in wanted:
+                del self.failed[key]
         for key, (cam, sess) in wanted.items():
             if key in self.workers or self.retry_after.get(key, 0) > now:
                 continue
             if (*key, sess["active_until"]) in self.done:
                 continue
+            self.failed.pop(key, None)
             w = CameraWorker(self.cfg, cam, sess, self.sink)
             self.workers[key] = w
             w.start()
@@ -114,7 +138,7 @@ class Agent:
     def heartbeat(self) -> None:
         payload = {"agent_version": __version__, "hostname": socket.gethostname(),
                    "queue_depth": self.outbox.depth(),
-                   "cameras": [w.status_dict() for w in self.workers.values()]}
+                   "cameras": [w.status_dict() for w in self.workers.values()] + list(self.failed.values())}
         try:
             self.client.heartbeat(payload)
         except CloudError as e:

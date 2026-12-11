@@ -27,6 +27,19 @@ def iso_utc(t: float) -> str:
     return datetime.fromtimestamp(t, timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
+def ring_seconds(clips: dict, det: dict, cap_s: float = 180.0) -> float:
+    """How much recent video to keep in memory.
+
+    Some flags only open long after their start (an empty seat after vacant_min_s, a run of glances
+    over glance_window_s, a new seat after seat_settle_s). Their clip starts pre_s before that start,
+    so the buffer must reach back that far or the clip misses the moment the student left.
+    """
+    lookback = max(float(det.get(k, 0) or 0) for k in (
+        "vacant_min_s", "left_seat_min_s", "seat_settle_s", "glance_window_s", "head_turn_min_s",
+        "lean_min_s", "obstruction_min_s"))
+    return min(cap_s, max(30.0, lookback + float(clips["pre_s"]))) + 10.0
+
+
 class Sink(Protocol):
     def work_dir(self) -> Path: ...
     def emit(self, event: dict, files: dict) -> None: ...
@@ -97,6 +110,7 @@ class CameraWorker(threading.Thread):
         self.held: list[Flag] = []
         self.pending: list[tuple[Flag, dict]] = []
         self.engine: BehaviourEngine | None = None
+        self.pool: ThreadPoolExecutor | None = None
         self.source_width = 1920
         self.finished_ok = False
 
@@ -128,7 +142,7 @@ class CameraWorker(threading.Thread):
         if missing:
             raise RuntimeError(f"edge .env is missing {', '.join(sorted(set(missing)))} for camera {cam['name']}")
 
-        self.ring = FrameRing(seconds=max(clips["pre_s"], 30) + 10)
+        self.ring = FrameRing(seconds=ring_seconds(clips, det))
         if self.replay:
             kind, target = parse_source(source)
             reader = FileReplayReader(str(target), self.ring, clips["fps"], clips["width"], clips["jpeg_quality"],
@@ -138,6 +152,17 @@ class CameraWorker(threading.Thread):
                                 cfg["processing"].get("reconnect_max_backoff_s", 30),
                                 loop_file=parse_source(source)[0] == "file")
         self.reader = reader
+        try:
+            self._analyse(reader, det, proc_fps, source)
+        finally:
+            # Always release the camera stream and finish clip writing, even after an error,
+            # or each retry would leave another stream open.
+            reader.close()
+            if self.pool is not None:
+                self.pool.shutdown(wait=True)
+
+    def _analyse(self, reader, det: dict, proc_fps: float, source: str) -> None:
+        cfg, cam, sess = self.cfg, self.camera, self.session
 
         from .vision import Detector  # heavy import, deferred so tests of other parts stay fast
         detector = Detector(cfg["models"], list(det.get("object_classes", {}).keys()))
@@ -152,6 +177,7 @@ class CameraWorker(threading.Thread):
 
         proc_dt = 1.0 / proc_fps
         last_proc, last_wall, bad_since = -1e18, time.time(), None
+        offline_in_gap = False
         while not self.stop_event.is_set():
             now = reader.now()
             if now >= self.session["active_until"] or reader.eof:
@@ -161,11 +187,13 @@ class CameraWorker(threading.Thread):
             if not ok:
                 if reader.eof:
                     break
+                offline_in_gap = True
                 self.status.state, self.status.error = "reconnecting", reader.last_error
                 engine.note_blind(now)
                 off = getattr(reader, "offline_since", None)
-                if off is not None and now - off >= det["feed_lost_min_s"]:
-                    book.signal(("feed_lost",), "feed_lost", [], 0.8, now, start=off,
+                # Camera problems before or after the exam itself (during the buffers) are not flagged.
+                if off is not None and now - off >= det["feed_lost_min_s"] and engine.in_exam(now):
+                    book.signal(("feed_lost",), "feed_lost", [], 0.8, now, start=max(off, engine.exam_start),
                                 details={"error": reader.last_error})
                 book.sweep(now)
                 self._service(now)
@@ -184,9 +212,9 @@ class CameraWorker(threading.Thread):
             if bad:
                 engine.note_blind(t)
                 bad_since = bad_since or t
-                if t - bad_since >= det["obstruction_min_s"]:
-                    book.signal(("camera_obstructed",), "camera_obstructed", [], 1.0, t, start=bad_since,
-                                details={"reason": reason})
+                if t - bad_since >= det["obstruction_min_s"] and engine.in_exam(t):
+                    book.signal(("camera_obstructed",), "camera_obstructed", [], 1.0, t,
+                                start=max(bad_since, engine.exam_start), details={"reason": reason})
             else:
                 bad_since = None
             self._annotate(t)
@@ -195,8 +223,11 @@ class CameraWorker(threading.Thread):
 
             st = self.status
             st.frames_processed += 1
-            if gap < 5 * proc_dt and engine.in_exam(t):
+            # Time between two analysed frames counts as covered unless the feed dropped in between.
+            # (A slow computer analyses fewer frames per second, but still watches the whole exam.)
+            if engine.in_exam(t) and not offline_in_gap and gap < 30:
                 st.seconds_analysed += gap
+            offline_in_gap = False
             st.seats = len(engine.seats)
             wall = time.time()
             st.fps = round(0.9 * st.fps + 0.1 / max(wall - last_wall, 1e-3), 2) if st.fps else 1.0
@@ -212,7 +243,7 @@ class CameraWorker(threading.Thread):
             cap.finish_by(end_t)
         self._service(end_t, final=True)
         reader.close()
-        self.pool.shutdown(wait=True)
+        self.pool.shutdown(wait=True)  # all flags are in the outbox before "complete" is queued
         self.status.state = "completed"
         self.sink.complete(sess["id"], cam["id"], {
             "frames_processed": self.status.frames_processed,
@@ -290,10 +321,17 @@ class CameraWorker(threading.Thread):
                 out = self.sink.work_dir()
                 banner = f"{LABELS.get(flag.type, flag.type)} | {payload['seat_label'] or cam['name']} | {sess.get('course_code', '')}"
                 clip_p, snap_p = out / f"{flag.id}.mp4", out / f"{flag.id}.jpg"
-                if write_clip(cap, clip_p, self.cfg["clips"]["fps"], self.cfg["clips"]["crf"], self.source_width, banner):
-                    files["clip"] = str(clip_p)
-                if write_snapshot(cap, flag.snapshot_t or flag.peak_t, snap_p, self.source_width, banner):
-                    files["snapshot"] = str(snap_p)
+                # A failed clip or picture must not lose the flag itself: it is still reported without it.
+                try:
+                    if write_clip(cap, clip_p, self.cfg["clips"]["fps"], self.cfg["clips"]["crf"], self.source_width, banner):
+                        files["clip"] = str(clip_p)
+                except Exception:  # noqa: BLE001
+                    log.exception("Could not write the clip for flag %s; reporting it without video", flag.id)
+                try:
+                    if write_snapshot(cap, flag.snapshot_t or flag.peak_t, snap_p, self.source_width, banner):
+                        files["snapshot"] = str(snap_p)
+                except Exception:  # noqa: BLE001
+                    log.exception("Could not write the snapshot for flag %s", flag.id)
             event = {
                 "id": payload["id"], "session_id": sess["id"], "camera_id": cam["id"], "type": payload["type"],
                 "severity": payload["severity"], "score": payload["score"], "seat_label": payload["seat_label"],
