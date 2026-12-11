@@ -53,6 +53,7 @@ edge/             edge agent (python -m agent)
   agent/          camera input, YOLO detection, behaviour rules, clips, uploader
   tests/          rule tests on synthetic data + a synthetic test video generator
 deploy/cloud/     docker compose for the cloud VM (Postgres + Caddy HTTPS)
+deploy/all-in-cloud/  everything on one cloud server, incl. the analyser and a stream receiver (Azure scripts)
 docs/             CAMERAS.md, TUNING.md, PRIVACY_AND_POLICY.md
 ```
 
@@ -84,6 +85,15 @@ No camera at hand? Generate a test video (`python tests/make_synthetic_video.py 
 `file:/full/path/test.mp4` as the camera source; it plays in a loop like a live camera.
 
 ## Production deployment
+
+There are two ways to deploy:
+
+- **Everything in the cloud** ([deploy/all-in-cloud/](deploy/all-in-cloud/README.md)): one cloud
+  server (scripts included for Microsoft Azure) runs the dashboard, the database, the video analyser
+  and a stream receiver. Cameras send their live video to it. Nothing to install on campus for a
+  demo, but campus internet must carry live video during exams, and live video leaves campus.
+- **Cloud dashboard + edge box on campus** (below): video stays on campus and only flagged clips
+  are uploaded.
 
 ### Cloud (dashboard + API)
 
