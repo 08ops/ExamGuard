@@ -1,0 +1,4 @@
+course_code,title,room,date,start_time,end_time,expected_candidates,invigilators
+CSC201,Data Structures,LT1,2027-01-11,09:00,11:00,118,a.mensah@uni.example;k.owusu@uni.example
+MTH112,Linear Algebra,LT1,2027-01-11,13:00,15:00,96,a.mensah@uni.example
+PHY101,Mechanics,LT2,2027-01-12,09:00,12:00,74,j.adjei@uni.example

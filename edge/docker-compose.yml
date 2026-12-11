@@ -1,0 +1,22 @@
+# Edge box: reads the cameras during exams and uploads flags + clips to the cloud.
+#   cp .env.example .env && cp config.example.yaml config.yaml   # then edit both
+#   docker compose up -d --build
+#   docker compose run --rm edge probe 'rtsp://${CAM_USER}:${CAM_PASS}@192.168.1.64:554/Streaming/Channels/101'
+services:
+  edge:
+    build:
+      context: .
+      dockerfile: Dockerfile          # Dockerfile.gpu for NVIDIA
+    restart: unless-stopped
+    network_mode: host                # reach cameras/NVRs on the campus network directly
+    environment:
+      TZ: ${TZ:-UTC}                  # clip timestamps in local time
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro
+      - ./.env:/app/.env:ro
+      - ./data:/data                  # outbox survives internet outages and restarts
+    # Uncomment for an NVIDIA GPU:
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]

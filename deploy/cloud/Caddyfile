@@ -1,0 +1,14 @@
+# Automatic HTTPS (Let's Encrypt) for the dashboard and the edge API.
+{$DOMAIN} {
+    encode gzip
+    request_body /api/edge/* {
+        max_size 250MB
+    }
+    reverse_proxy api:8000
+    header {
+        Strict-Transport-Security "max-age=31536000"
+        X-Content-Type-Options nosniff
+        X-Frame-Options DENY
+        Referrer-Policy same-origin
+    }
+}

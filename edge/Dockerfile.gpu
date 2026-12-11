@@ -1,0 +1,13 @@
+# NVIDIA GPU image (needs the NVIDIA Container Toolkit on the host).
+# On a Jetson Orin use: FROM ultralytics/ultralytics:latest-jetson-jetpack6
+FROM ultralytics/ultralytics:latest
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg tzdata && rm -rf /var/lib/apt/lists/*
+RUN pip install --no-cache-dir lap requests pyyaml
+WORKDIR /models
+RUN python -c "from ultralytics import YOLO; [YOLO(m) for m in ('yolo11s.pt','yolo11s-pose.pt','yolo11m.pt','yolo11m-pose.pt')]"
+WORKDIR /app
+COPY agent ./agent
+ENV EDGE_CONFIG=/app/config.yaml EDGE_DATA_DIR=/data YOLO_CONFIG_DIR=/tmp/ultralytics
+ENTRYPOINT ["python", "-m", "agent", "--env-file", "/app/.env"]
+CMD ["run"]

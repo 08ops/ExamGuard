@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.env
+data/
+edge-data/
+*.db
+*.pt
+replay-out/
+probe.jpg
+edge/config.yaml
+.venv/
+*.mp4
+.pytest_cache/

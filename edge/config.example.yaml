@@ -1,0 +1,35 @@
+# ExamGuard edge configuration. Values not set here use the defaults in agent/config.py.
+# Any key under `detection` can also be overridden per camera in the dashboard.
+
+cloud_url: ${CLOUD_URL}
+api_key: ${EDGE_API_KEY}
+data_dir: /data
+
+models:
+  # "s" models suit a CPU mini PC with a few cameras; use "m" on a GPU for large halls.
+  pose: /models/yolo11s-pose.pt
+  objects: /models/yolo11s.pt      # or your own model trained on phones, calculators, earpieces, notes
+  device: auto                     # auto | cpu | cuda:0
+  imgsz: 1280                      # 1280 finds students at the back of big halls; 960 is lighter
+  tiles: [1, 1]                    # [2, 2] helps find small phones far from the camera (4x object-model cost)
+
+processing:
+  fps: 3                           # analysed frames per second per camera
+
+clips:
+  fps: 8
+  width: 960
+  pre_s: 6
+  post_s: 4
+  max_s: 60
+
+detection:
+  object_classes:
+    cell phone: phone_use
+    laptop: device_visible
+  calibration_s: 180
+  head_turn_threshold: 0.22
+  head_turn_min_s: 4
+  lean_ratio: 0.55
+  quiet_end_min: 10
+  flag_permanent_departures: false

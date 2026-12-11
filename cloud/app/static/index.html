@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ExamGuard</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%231f4e5f'/><path d='M9 16.5l4.5 4.5L23 11.5' stroke='white' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>">
+</head>
+<body>
+  <div id="login" class="login hidden">
+    <form class="login-card" id="login-form">
+      <div class="brand big"><span class="logo">EG</span> ExamGuard</div>
+      <p class="muted">Exam camera review</p>
+      <label>Username <input name="username" autocomplete="username" required></label>
+      <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+      <button class="btn primary wide" type="submit">Sign in</button>
+      <p class="error" id="login-error"></p>
+    </form>
+  </div>
+
+  <div id="app" class="app hidden">
+    <aside class="sidebar">
+      <div class="brand"><span class="logo">EG</span> ExamGuard</div>
+      <nav id="nav">
+        <a href="#/exams" data-route="exams">Exams &amp; reports</a>
+        <a href="#/rooms" data-route="rooms" class="admin-only">Rooms &amp; cameras</a>
+        <a href="#/sites" data-route="sites" class="admin-only">Edge boxes</a>
+        <a href="#/users" data-route="users" class="admin-only">Users</a>
+        <a href="#/audit" data-route="audit" class="admin-only">Audit log</a>
+      </nav>
+      <div class="me">
+        <div id="me-name"></div>
+        <button class="link" id="pw-btn">Change password</button>
+        <button class="link" id="logout-btn">Sign out</button>
+      </div>
+    </aside>
+    <main id="view" class="view"></main>
+  </div>
+
+  <div id="modal" class="modal hidden"><div class="modal-card" id="modal-card"></div></div>
+  <div id="toast" class="toast hidden"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>
