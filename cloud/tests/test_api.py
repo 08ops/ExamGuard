@@ -251,9 +251,16 @@ def test_internal_analyser_key_is_bootstrapped(client, monkeypatch):
     sites = [s for s in client.get("/api/sites").json() if s["name"] == "Cloud analyser"]
     assert len(sites) == 1
     # A new key in the environment replaces the old one.
-    monkeypatch.setattr(settings, "internal_edge_key", key.replace("x", "y"))
+    new_key = key.replace("x", "y")
+    monkeypatch.setattr(settings, "internal_edge_key", new_key)
     main.bootstrap_internal_edge()
     assert TestClient(app).get("/api/edge/schedule", headers={"X-API-Key": key}).status_code == 401
+    assert TestClient(app).get("/api/edge/schedule", headers={"X-API-Key": new_key}).status_code == 200
+    # Renamed by an admin: the restart finds it by its key instead of creating a duplicate.
+    client.put(f"/api/sites/{sites[0]['id']}", json={"name": "Azure analyser"})
+    main.bootstrap_internal_edge()
+    names = [s["name"] for s in client.get("/api/sites").json()]
+    assert "Azure analyser" in names and "Cloud analyser" not in names
 
 
 def test_reviewer_cannot_admin(client):

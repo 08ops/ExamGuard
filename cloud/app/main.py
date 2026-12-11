@@ -50,7 +50,9 @@ def bootstrap_internal_edge() -> None:
     parts = key.split("_")
     prefix = parts[1][:16] if len(parts) >= 3 and parts[0] == "eg" else key[:8]
     with SessionLocal() as db:
-        site = db.scalar(select(Site).where(Site.name == settings.internal_edge_name))
+        # Found by key first, so renaming the site in the dashboard does not create a second one.
+        site = (db.scalar(select(Site).where(Site.api_key_hash == hash_api_key(key)))
+                or db.scalar(select(Site).where(Site.name == settings.internal_edge_name)))
         if site is None:
             db.add(Site(name=settings.internal_edge_name, api_key_hash=hash_api_key(key), api_key_prefix=prefix,
                         notes="Runs in the cloud next to the dashboard (all-in-cloud deployment).", status={}))

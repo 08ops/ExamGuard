@@ -91,6 +91,82 @@ def test_dark_image_is_never_accepted_as_normal():
     assert all(mon.check(dark, float(t))[0] for t in range(60))
 
 
+# ---------------------------------------------------------------- agent restarts and error reporting
+class FakeWorker:
+    instances: list = []
+
+    def __init__(self, cfg, cam, sess, sink):
+        import threading
+        self.cam, self.session = cam, dict(sess)
+        self.name = f"cam{cam['id']}-s{sess['id']}"
+        self.stop_event = threading.Event()
+        self.alive, self.finished_ok = True, False
+        self.status = {"camera_id": cam["id"], "session_id": sess["id"], "state": "active", "error": ""}
+        FakeWorker.instances.append(self)
+
+    def start(self):
+        pass
+
+    def is_alive(self):
+        return self.alive
+
+    def stop(self):
+        self.stop_event.set()
+        self.alive, self.finished_ok = False, True
+
+    def update_session(self, s):
+        self.session.update(s)
+
+    def status_dict(self):
+        return dict(self.status)
+
+
+def _agent(tmp_path, monkeypatch, now):
+    from agent import runner
+    from agent.runner import Agent
+    monkeypatch.setattr(runner, "CameraWorker", FakeWorker)
+    FakeWorker.instances = []
+    iso = lambda t: __import__("datetime").datetime.fromtimestamp(t, __import__("datetime").timezone.utc).isoformat()  # noqa: E731
+    a = Agent({"api_key": "eg_test", "cloud_url": "http://cloud.invalid", "data_dir": str(tmp_path)})
+    a.schedule = {"cameras": [{"id": 7, "room_id": 1, "enabled": True}],
+                  "sessions": [{"id": 3, "room_id": 1, "starts_at": iso(now - 60), "ends_at": iso(now + 3600),
+                                "active_from": iso(now - 120), "active_until": iso(now + 3700)}]}
+    sent = []
+    monkeypatch.setattr(a.client, "heartbeat", lambda payload: sent.append(payload))
+    return a, sent
+
+
+def test_camera_disabled_then_enabled_restarts(tmp_path, monkeypatch):
+    import time
+    now = time.time()
+    a, _ = _agent(tmp_path, monkeypatch, now)
+    a.reconcile(now)
+    assert len(FakeWorker.instances) == 1
+    a.schedule["cameras"][0]["enabled"] = False
+    a.reconcile(now + 1)   # stops the worker
+    a.reconcile(now + 2)   # notices it ended
+    a.schedule["cameras"][0]["enabled"] = True
+    a.reconcile(now + 3)
+    assert len(FakeWorker.instances) == 2  # restarted, not remembered as "done"
+
+
+def test_crashed_worker_error_reaches_heartbeat(tmp_path, monkeypatch):
+    import time
+    now = time.time()
+    a, sent = _agent(tmp_path, monkeypatch, now)
+    a.reconcile(now)
+    w = FakeWorker.instances[0]
+    w.status.update(state="error", error="edge .env is missing NVR2_PASS")
+    w.alive, w.finished_ok = False, False
+    a.reconcile(now + 1)
+    a.heartbeat()
+    cams = sent[-1]["cameras"]
+    assert cams and cams[0]["state"] == "error" and "NVR2_PASS" in cams[0]["error"]
+    a.reconcile(now + 40)   # retried after 30 s: the error is cleared once a new worker runs
+    a.heartbeat()
+    assert sent[-1]["cameras"][0]["state"] == "active"
+
+
 # ---------------------------------------------------------------- stale behaviour timers
 def test_head_turn_timer_does_not_survive_an_unobserved_gap():
     """One turned frame, then minutes with the face not measurable, then one more turned frame

@@ -78,10 +78,12 @@ class Agent:
             return
         try:
             sessions = [session_times(s) for s in sched["sessions"]]
-            assert isinstance(sched["cameras"], list) and all("id" in c and "room_id" in c for c in sched["cameras"])
-            assert all("id" in s and "room_id" in s for s in sessions)
+            if not isinstance(sched["cameras"], list) or not all("id" in c and "room_id" in c for c in sched["cameras"]):
+                raise ValueError("cameras list is malformed")
+            if not all("id" in s and "room_id" in s for s in sessions):
+                raise ValueError("sessions list is malformed")
             epoch(sched["server_time"])
-        except (KeyError, TypeError, ValueError, AssertionError) as e:
+        except (KeyError, TypeError, ValueError) as e:
             log.warning("Cloud sent a timetable this agent cannot read (%r); keeping the cached one", e)
             return
         self.schedule = sched
