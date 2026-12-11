@@ -240,6 +240,22 @@ def test_sessions_tabs(client, setup):
     assert [s["starts_at"] for s in asc] == sorted(s["starts_at"] for s in asc)
 
 
+def test_internal_analyser_key_is_bootstrapped(client, monkeypatch):
+    from app import main
+    from app.config import settings
+    key = "eg_abcd1234_" + "x" * 40
+    monkeypatch.setattr(settings, "internal_edge_key", key)
+    main.bootstrap_internal_edge()
+    main.bootstrap_internal_edge()  # idempotent
+    assert TestClient(app).get("/api/edge/schedule", headers={"X-API-Key": key}).status_code == 200
+    sites = [s for s in client.get("/api/sites").json() if s["name"] == "Cloud analyser"]
+    assert len(sites) == 1
+    # A new key in the environment replaces the old one.
+    monkeypatch.setattr(settings, "internal_edge_key", key.replace("x", "y"))
+    main.bootstrap_internal_edge()
+    assert TestClient(app).get("/api/edge/schedule", headers={"X-API-Key": key}).status_code == 401
+
+
 def test_reviewer_cannot_admin(client):
     client.post("/api/users", json={"username": "rev1", "password": "reviewerpass1", "role": "reviewer"})
     c2 = TestClient(app)

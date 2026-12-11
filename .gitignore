@@ -11,3 +11,5 @@ edge/config.yaml
 .venv/
 *.mp4
 .pytest_cache/
+deploy/all-in-cloud/mediamtx.yml
+deploy/all-in-cloud/videos/

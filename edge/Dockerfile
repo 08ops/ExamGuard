@@ -12,6 +12,7 @@ WORKDIR /models
 RUN python -c "from ultralytics import YOLO; [YOLO(m) for m in ('yolo11s.pt','yolo11s-pose.pt','yolo11n.pt','yolo11n-pose.pt')]"
 WORKDIR /app
 COPY agent ./agent
+COPY tests/make_synthetic_video.py ./tools/make_synthetic_video.py
 ENV EDGE_CONFIG=/app/config.yaml EDGE_DATA_DIR=/data YOLO_CONFIG_DIR=/tmp/ultralytics
 ENTRYPOINT ["python", "-m", "agent", "--env-file", "/app/.env"]
 CMD ["run"]

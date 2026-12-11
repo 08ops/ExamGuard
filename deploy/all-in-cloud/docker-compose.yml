@@ -1,0 +1,94 @@
+# ExamGuard with everything in the cloud: dashboard, database, video analyser and stream receiver
+# on one Linux server. Cameras (or a relay on campus) send their video to the stream receiver.
+#
+#   ./setup.sh                 # first time: writes .env and mediamtx.yml with fresh passwords
+#   docker compose up -d --build
+#   docker compose logs -f analyser
+name: examguard
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: examguard
+      POSTGRES_USER: examguard
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run ./setup.sh first}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U examguard"]
+      interval: 10s
+      retries: 10
+
+  # Dashboard + API
+  api:
+    build: ../../cloud
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://examguard:${POSTGRES_PASSWORD}@db:5432/examguard
+      DATA_DIR: /data
+      COOKIE_SECURE: "true"
+      INTERNAL_EDGE_KEY: ${ANALYSER_KEY:?run ./setup.sh first}
+      INTERNAL_EDGE_NAME: Cloud analyser
+    volumes:
+      - media:/data            # review clips and snapshots
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Video analyser (the "edge agent", here running in the cloud). It follows the exam timetable
+  # and reads each camera only while an exam is running in its room.
+  analyser:
+    build:
+      context: ../../edge
+      dockerfile: Dockerfile   # CPU. On a GPU server use Dockerfile.gpu and uncomment "deploy" below.
+    restart: unless-stopped
+    stop_grace_period: 2m      # time to close open flags and finish uploads on restart
+    environment:
+      CLOUD_URL: http://api:8000
+      EDGE_API_KEY: ${ANALYSER_KEY}
+      # Camera addresses in the dashboard refer to these as ${STREAM_READ_USER} / ${STREAM_READ_PASS},
+      # so the stream password is never stored in the database.
+      STREAM_READ_USER: analyser
+      STREAM_READ_PASS: ${STREAM_READ_PASS:?run ./setup.sh first}
+      TZ: ${TIMEZONE:-UTC}
+    volumes:
+      - ./analyser.yaml:/app/config.yaml:ro
+      - analyser_data:/data
+      - ./videos:/videos       # test videos usable as cameras: file:/videos/<name>.mp4
+    depends_on: [api, streams]
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]
+
+  # Stream receiver (MediaMTX). Cameras, a campus relay or a webcam publish to it over
+  # SRT (encrypted, port 8890/udp) or RTSP (port 8554/tcp); only the analyser reads from it.
+  streams:
+    image: bluenviron/mediamtx:1.22.1
+    restart: unless-stopped
+    ports:
+      - "8554:8554"
+      - "8890:8890/udp"
+    volumes:
+      - ./mediamtx.yml:/mediamtx.yml:ro
+
+  # HTTPS for the dashboard (automatic certificate)
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN:?run ./setup.sh first}
+    volumes:
+      - ../cloud/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on: [api]
+
+volumes:
+  pgdata:
+  media:
+  analyser_data:
+  caddy_data:

@@ -1,0 +1,18 @@
+# Video analyser settings for a cloud server without a GPU.
+# Values not set here use the defaults in edge/agent/config.py. Detection thresholds can also be
+# changed per camera in the dashboard (camera -> "Detection overrides").
+
+cloud_url: ${CLOUD_URL}
+api_key: ${EDGE_API_KEY}
+data_dir: /data
+
+models:
+  # "n" (nano) models keep a 2-4 vCPU server fast enough for 1-3 cameras.
+  # With 8+ vCPUs or a GPU, switch to /models/yolo11s-pose.pt and /models/yolo11s.pt for better accuracy.
+  pose: /models/yolo11n-pose.pt
+  objects: /models/yolo11n.pt
+  device: cpu
+  imgsz: 960
+
+processing:
+  fps: 2            # analysed frames per second per camera (3 on bigger servers)

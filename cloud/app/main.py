@@ -15,9 +15,9 @@ from sqlalchemy import select
 from .config import settings
 from .db import Base, SessionLocal, engine
 from .jobs import job_loop
-from .models import User
+from .models import Site, User
 from .routers import admin, auth, edge, reports
-from .security import hash_password
+from .security import hash_api_key, hash_password
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("examguard")
@@ -40,10 +40,32 @@ def bootstrap_admin() -> None:
                         settings.admin_username, password)
 
 
+def bootstrap_internal_edge() -> None:
+    """Create (or re-key) the edge site used by an analyser running next to this service."""
+    key = settings.internal_edge_key
+    if not key:
+        return
+    if len(key) < 32:
+        raise SystemExit("INTERNAL_EDGE_KEY must be at least 32 characters (generate it with deploy/all-in-cloud/setup.sh)")
+    parts = key.split("_")
+    prefix = parts[1][:16] if len(parts) >= 3 and parts[0] == "eg" else key[:8]
+    with SessionLocal() as db:
+        site = db.scalar(select(Site).where(Site.name == settings.internal_edge_name))
+        if site is None:
+            db.add(Site(name=settings.internal_edge_name, api_key_hash=hash_api_key(key), api_key_prefix=prefix,
+                        notes="Runs in the cloud next to the dashboard (all-in-cloud deployment).", status={}))
+            log.info("Created edge site '%s' for the cloud analyser", settings.internal_edge_name)
+        elif site.api_key_hash != hash_api_key(key):
+            site.api_key_hash, site.api_key_prefix = hash_api_key(key), prefix
+            log.info("Updated the key of edge site '%s' from INTERNAL_EDGE_KEY", settings.internal_edge_name)
+        db.commit()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(engine)
     bootstrap_admin()
+    bootstrap_internal_edge()
     task = asyncio.create_task(job_loop()) if settings.jobs_enabled else None
     yield
     if task:

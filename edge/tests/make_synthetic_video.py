@@ -8,6 +8,7 @@ six people sit still, one leaves for 20 s and comes back, and the camera is cove
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -49,9 +50,14 @@ def main(out: str, seconds: int = 140, fps: int = 10) -> None:
             img = img[:, (w - 240) // 2:(w - 240) // 2 + 240]
         placed.append((img, x, y))
 
-    proc = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgr24",
-                             "-s", f"{W}x{H}", "-r", str(fps), "-i", "-", "-c:v", "libx264", "-preset", "veryfast",
-                             "-pix_fmt", "yuv420p", out], stdin=subprocess.PIPE)
+    if shutil.which("ffmpeg"):
+        proc = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgr24",
+                                 "-s", f"{W}x{H}", "-r", str(fps), "-i", "-", "-c:v", "libx264", "-preset", "veryfast",
+                                 "-pix_fmt", "yuv420p", out], stdin=subprocess.PIPE)
+        write, finish = (lambda f: proc.stdin.write(f.tobytes())), (lambda: (proc.stdin.close(), proc.wait()))
+    else:  # no ffmpeg (e.g. a Windows laptop): OpenCV's own encoder is enough for a test camera
+        vw = cv2.VideoWriter(out, cv2.VideoWriter_fourcc(*"mp4v"), fps, (W, H))
+        write, finish = vw.write, vw.release
     for i in range(seconds * fps):
         t = i / fps
         frame = bg.copy()
@@ -61,9 +67,8 @@ def main(out: str, seconds: int = 140, fps: int = 10) -> None:
             frame[y:y + img.shape[0], x:x + img.shape[1]] = img
         if 100 <= t < 108:                    # camera covered
             frame[:] = 5
-        proc.stdin.write(frame.tobytes())
-    proc.stdin.close()
-    proc.wait()
+        write(frame)
+    finish()
     print(out, os.path.getsize(out), "bytes")
 
 

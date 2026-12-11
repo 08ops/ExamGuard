@@ -48,6 +48,11 @@ class Settings:
 
         self.secret_key = _env("SECRET_KEY") or self._load_or_create_secret()
 
+        # All-in-cloud deployments run the video analyser next to this service. Its API key is set
+        # here and in the analyser's environment, so no manual "Add edge box" step is needed.
+        self.internal_edge_key = _env("INTERNAL_EDGE_KEY")
+        self.internal_edge_name = _env("INTERNAL_EDGE_NAME", "Cloud analyser")
+
     def _load_or_create_secret(self) -> str:
         path = self.data_dir / ".secret_key"
         if path.exists():

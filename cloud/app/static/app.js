@@ -398,6 +398,7 @@ const BRANDS = {
   uniview: { name: "Uniview", url: (o) => `rtsp://\${${o.uv}}:\${${o.pv}}@${o.ip}:${o.port}/unicast/c${o.ch}/s${o.sub ? 1 : 0}/live` },
   axis: { name: "Axis", url: (o) => `rtsp://\${${o.uv}}:\${${o.pv}}@${o.ip}/axis-media/media.amp` },
   usb: { name: "Capture card / USB (analog CCTV via HDMI or BNC)", url: (o) => `usb:${o.ch - 1}` },
+  cloud: { name: "Sent to the cloud stream receiver (all-in-cloud setup)", url: (o) => `rtsp://\${STREAM_READ_USER}:\${STREAM_READ_PASS}@streams:8554/${o.stream}` },
 };
 
 async function viewRooms() {
@@ -457,6 +458,7 @@ function cameraForm(cam, roomId) {
         <div class="three"><label>Port<input name="port" value="554"></label><label>Channel (DVR/NVR input, 1 for a camera)<input name="ch" type="number" min="1" value="1"></label>
         <label>Stream<select name="sub"><option value="">Main (sharper)</option><option value="1">Sub (lighter)</option></select></label></div>
         <div class="two"><label>Username variable on the edge box<input name="uv" value="CAM_USER"></label><label>Password variable on the edge box<input name="pv" value="CAM_PASS"></label></div>
+        <label>Stream name, for video sent to the cloud receiver (letters, digits, dashes)<input name="stream" placeholder="lt1-front"></label>
         <button type="button" class="btn small" id="build">Use this address ↓</button>
       </div></details>
     <label>Stream address<input name="source" class="mono" required value="${esc(cam?.source)}" placeholder="rtsp://\${CAM_USER}:\${CAM_PASS}@192.168.1.64:554/Streaming/Channels/101"></label>
@@ -468,7 +470,8 @@ function cameraForm(cam, roomId) {
     <p class="error" id="cferr"></p></form>`);
   const f = $("#cf", c);
   $("#build", c).onclick = () => {
-    const o = { ip: f.ip.value.trim() || "IP", port: f.port.value || 554, ch: +f.ch.value || 1, sub: !!f.sub.value, uv: f.uv.value || "CAM_USER", pv: f.pv.value || "CAM_PASS" };
+    const stream = f.stream.value.trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "room-camera";
+    const o = { ip: f.ip.value.trim() || "IP", port: f.port.value || 554, ch: +f.ch.value || 1, sub: !!f.sub.value, uv: f.uv.value || "CAM_USER", pv: f.pv.value || "CAM_PASS", stream };
     f.source.value = BRANDS[f.brand.value].url(o);
   };
   f.onsubmit = async (e) => {
@@ -489,7 +492,7 @@ function cameraForm(cam, roomId) {
 async function viewSites() {
   const sites = await api("/api/sites");
   const v = $("#view");
-  v.innerHTML = `<div class="page-head"><div><h1>Edge boxes</h1><div class="muted">On-campus computers that read the cameras during exams and upload flags and clips.</div></div>
+  v.innerHTML = `<div class="page-head"><div><h1>Edge boxes</h1><div class="muted">Computers that read the cameras during exams and upload flags and clips: boxes on campus, or the cloud analyser.</div></div>
     <button class="btn primary" id="add-site">Add edge box</button></div>
     <div class="panel" style="padding:0">${sites.length ? `<table><tr><th>Name</th><th>Status</th><th>Last seen</th><th>Version</th><th>Uploads waiting</th><th>Cameras now</th><th></th></tr>
       ${sites.map((s) => {

@@ -1,0 +1,55 @@
+# Stream receiver (MediaMTX 1.22) for ExamGuard. setup.sh copies this to mediamtx.yml and fills in
+# the passwords; edit mediamtx.yml, not this template, on the server.
+#
+# Publish (send) video:
+#   SRT, encrypted (recommended):
+#     srt://SERVER:8890?streamid=publish:ROOM-CAMERA:publisher:PUBLISH_PASS&passphrase=SRT_PASSPHRASE&pkt_size=1316
+#   RTSP (not encrypted; testing only):
+#     rtsp://publisher:PUBLISH_PASS@SERVER:8554/ROOM-CAMERA
+# The analyser reads rtsp://${STREAM_READ_USER}:${STREAM_READ_PASS}@streams:8554/ROOM-CAMERA
+
+logLevel: info
+logDestinations: [stdout]
+
+authMethod: internal
+authInternalUsers:
+  # Cameras, campus relays and test webcams send video with this login.
+  - user: publisher
+    pass: "__PUBLISH_PASS__"
+    ips: []
+    permissions:
+      - action: publish
+        path:
+  # The analyser reads with this login.
+  - user: analyser
+    pass: "__READ_PASS__"
+    ips: []
+    permissions:
+      - action: read
+        path:
+
+api: false
+metrics: false
+pprof: false
+playback: false
+
+rtsp: true
+rtspTransports: [tcp]
+rtspEncryption: "no"
+rtspAddress: :8554
+rtspAuthMethods: [basic, digest]
+
+srt: true
+srtAddress: :8890
+
+# Not needed: nobody watches streams in a browser, and fewer open doors is safer.
+rtmp: false
+hls: false
+webrtc: false
+
+pathDefaults:
+  # SRT publishers must also know this passphrase; it encrypts the video on its way to the server.
+  srtPublishPassphrase: "__SRT_PASSPHRASE__"
+
+paths:
+  all_others:
