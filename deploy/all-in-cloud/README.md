@@ -26,13 +26,19 @@ demo. The trade-offs:
 ## 1. Create the server on Azure (about 10 minutes)
 
 1. Sign in at <https://portal.azure.com>, then open **Cloud Shell** (the `>_` icon at the top) and
-   choose **Bash**.
-2. Upload `azure-create-vm.sh` from this folder (Cloud Shell toolbar: **Manage files → Upload**).
-3. Run it. To be able to log in from your own computer too, give it your computer's public SSH key
-   (on Windows: the one line in `C:\Users\<you>\.ssh\id_ed25519.pub`):
+   choose **Bash**. If it asks about storage, **No storage account required** is fine.
+2. Download the project into Cloud Shell:
 
    ```bash
-   SSH_PUBLIC_KEY="ssh-ed25519 AAAA...rest of the line..." bash azure-create-vm.sh
+   git clone https://github.com/08ops/ExamGuard.git
+   ```
+
+   (Or upload `azure-create-vm.sh` from this folder with **Manage files → Upload**.)
+3. Run the script. To be able to log in from your own computer too, give it your computer's public
+   SSH key (on Windows: the one line in `C:\Users\<you>\.ssh\id_ed25519.pub`):
+
+   ```bash
+   SSH_PUBLIC_KEY="ssh-ed25519 AAAA...rest of the line..." bash ExamGuard/deploy/all-in-cloud/azure-create-vm.sh
    ```
 
    It prints the server's web address, for example `examguard-1a2b3c.southafricanorth.cloudapp.azure.com`.

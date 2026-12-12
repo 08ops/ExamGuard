@@ -2,14 +2,14 @@
 # Creates the ExamGuard server on Microsoft Azure: one Ubuntu 24.04 VM with Docker, a public web
 # address (NAME-xxxxxx.REGION.cloudapp.azure.com) and the ports ExamGuard needs.
 #
-# Run it in Azure Cloud Shell: portal.azure.com -> the >_ icon at the top -> Bash.
-# Upload this file there (Manage files -> Upload), then:
+# Run it in Azure Cloud Shell: portal.azure.com -> the >_ icon at the top -> Bash. There:
 #
-#   bash azure-create-vm.sh
+#   git clone https://github.com/08ops/ExamGuard.git
+#   bash ExamGuard/deploy/all-in-cloud/azure-create-vm.sh
 #
 # To also log in from your own computer, pass its public SSH key (the one line in ~/.ssh/id_ed25519.pub):
 #
-#   SSH_PUBLIC_KEY="ssh-ed25519 AAAA... you@laptop" bash azure-create-vm.sh
+#   SSH_PUBLIC_KEY="ssh-ed25519 AAAA... you@laptop" bash ExamGuard/deploy/all-in-cloud/azure-create-vm.sh
 #
 # Optional settings:
 #   LOCATION   Azure region. Default southafricanorth. Others: westeurope, uksouth, northeurope.
