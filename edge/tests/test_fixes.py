@@ -62,6 +62,27 @@ def test_ring_reaches_back_past_the_empty_seat_threshold():
     assert ring_seconds(DEFAULTS["clips"], dict(det, vacant_min_s=10_000)) <= 200  # capped
 
 
+# ---------------------------------------------------------------- clip captions
+def test_clip_captions_use_the_final_seat_names(tmp_path):
+    """A flag can start before the seats are named. Its clip must show the same seat names as the report
+    (R1-S03), not the temporary ones (seat#1) that were current when the frames were captured."""
+    import cv2
+    from agent.clips import ClipCapture, write_snapshot
+    from agent.worker import SeatTag, resolve_seat_tags
+
+    names = {1: "seat#1", 2: "seat#2"}       # before calibration
+    cap = ClipCapture("f1", "looking_at_neighbour", 10.0, 2.0, 30.0)
+    ok, jpeg = cv2.imencode(".jpg", np.zeros((360, 640, 3), dtype=np.uint8))
+    cap.add(10.0, jpeg.tobytes())
+    box = np.array([100, 100, 200, 300])
+    cap.annotate(10.0, [(box, SeatTag(1), (0, 0, 255)), (box, SeatTag(2, " (empty)"), (0, 140, 255)),
+                        (box, "cell phone", (0, 215, 255))])
+    names.update({1: "R1-S03", 2: "R1-S04"})  # calibration finished afterwards
+    resolve_seat_tags(cap, names.get)
+    assert [text for _, items in cap.ann for _, text, _ in items] == ["R1-S03", "R1-S04 (empty)", "cell phone"]
+    assert write_snapshot(cap, 10.0, tmp_path / "f1.jpg", 640, "Looking at neighbour | R1-S03 | CSC201")
+
+
 # ---------------------------------------------------------------- camera integrity
 def _scene(level: int, seed: int) -> np.ndarray:
     rng = np.random.default_rng(seed)

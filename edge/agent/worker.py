@@ -27,6 +27,22 @@ def iso_utc(t: float) -> str:
     return datetime.fromtimestamp(t, timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
+class SeatTag:
+    """A box caption naming a seat. The seat's final name (e.g. R2-S04) may only be known after
+    calibration, so it is filled in when the clip is written, not when the frame is seen."""
+    __slots__ = ("seat_id", "suffix")
+
+    def __init__(self, seat_id: int, suffix: str = "") -> None:
+        self.seat_id, self.suffix = seat_id, suffix
+
+
+def resolve_seat_tags(cap: ClipCapture, seat_label: Callable[[int], str]) -> None:
+    """Replace every SeatTag in a capture's annotations with the seat's current name."""
+    cap.ann = [(t, [(box, seat_label(text.seat_id) + text.suffix if isinstance(text, SeatTag) else text, colour)
+                    for box, text, colour in items])
+               for t, items in cap.ann]
+
+
 def ring_seconds(clips: dict, det: dict, cap_s: float = 180.0) -> float:
     """How much recent video to keep in memory.
 
@@ -274,9 +290,9 @@ class CameraWorker(threading.Thread):
                 p = eng.seat_person(sid)
                 seat = eng.seats.get(sid)
                 if p is not None:
-                    items.append((p.box.copy(), eng.seat_label(sid), RED if i == 0 else ORANGE))
+                    items.append((p.box.copy(), SeatTag(sid), RED if i == 0 else ORANGE))
                 elif seat is not None and seat.last_box is not None:
-                    items.append((seat.last_box.copy(), f"{eng.seat_label(sid)} (empty)", ORANGE))
+                    items.append((seat.last_box.copy(), SeatTag(sid, " (empty)"), ORANGE))
             if flag.object_box is not None and t - flag.object_box_t < 1.5:
                 items.append((flag.object_box.copy(), flag.details.get("object", ""), YELLOW))
             cap.annotate(t, items)
@@ -306,6 +322,7 @@ class CameraWorker(threading.Thread):
             if cap:
                 self.ring.release(cap)
                 self.captures.pop(flag.id, None)
+                resolve_seat_tags(cap, eng.seat_label)   # seats are named by now: use the same names as the report
             self.pool.submit(self._write_and_emit, flag, payload, cap)
         self.pending = still
         # Captures that hit their length limit stop taking frames (the flag itself may continue).
