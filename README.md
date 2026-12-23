@@ -86,8 +86,12 @@ No camera at hand? Generate a test video (`python tests/make_synthetic_video.py 
 
 ## Production deployment
 
-There are two ways to deploy:
+There are three ways to deploy:
 
+- **Everything on one computer, no cloud** ([deploy/one-computer/](deploy/one-computer/README.md)):
+  one command starts the dashboard and the video analyser on a laptop or a campus PC. On the campus
+  network it reads the CCTV recorder directly and video never leaves campus. Good for trying
+  ExamGuard and for a pilot.
 - **Everything in the cloud** ([deploy/all-in-cloud/](deploy/all-in-cloud/README.md)): one cloud
   server (scripts included for Microsoft Azure) runs the dashboard, the database, the video analyser
   and a stream receiver. Cameras send their live video to it. Nothing to install on campus for a

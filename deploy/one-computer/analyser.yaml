@@ -1,0 +1,17 @@
+# Video analyser settings for ExamGuard on one computer (used by start.sh).
+# Values not set here use the defaults in edge/agent/config.py. Detection thresholds can also be
+# changed per camera in the dashboard (camera -> "Detection overrides").
+
+cloud_url: ${CLOUD_URL}
+api_key: ${EDGE_API_KEY}
+
+models:
+  # start.sh picks the small "s" models on an NVIDIA graphics card and the faster "n" models otherwise.
+  # They are downloaded into data/models/ when the first exam starts (internet needed that once).
+  pose: ${EXAMGUARD_MODELS}/yolo11${EXAMGUARD_MODEL_SIZE}-pose.pt
+  objects: ${EXAMGUARD_MODELS}/yolo11${EXAMGUARD_MODEL_SIZE}.pt
+  device: ${EXAMGUARD_DEVICE}
+  imgsz: 960
+
+processing:
+  fps: 2            # analysed frames per second per camera

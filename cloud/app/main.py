@@ -55,7 +55,7 @@ def bootstrap_internal_edge() -> None:
                 or db.scalar(select(Site).where(Site.name == settings.internal_edge_name)))
         if site is None:
             db.add(Site(name=settings.internal_edge_name, api_key_hash=hash_api_key(key), api_key_prefix=prefix,
-                        notes="Runs in the cloud next to the dashboard (all-in-cloud deployment).", status={}))
+                        notes="Runs on the same server as the dashboard; created automatically.", status={}))
             log.info("Created edge site '%s' for the cloud analyser", settings.internal_edge_name)
         elif site.api_key_hash != hash_api_key(key):
             site.api_key_hash, site.api_key_prefix = hash_api_key(key), prefix
