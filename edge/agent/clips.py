@@ -13,7 +13,22 @@ import cv2
 import numpy as np
 
 log = logging.getLogger("examguard.clips")
-FFMPEG = shutil.which("ffmpeg")
+
+
+def find_ffmpeg() -> str | None:
+    """ffmpeg on the PATH, else the copy bundled with the imageio-ffmpeg package (installed on Windows
+    and macOS by requirements.txt), so clips are H.264 and play in browsers without a separate install."""
+    found = shutil.which("ffmpeg")
+    if found:
+        return found
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:  # noqa: BLE001 - not installed, or no binary for this platform
+        return None
+
+
+FFMPEG = find_ffmpeg()
 
 
 def encode_jpeg(frame: np.ndarray, width: int, quality: int) -> bytes:
